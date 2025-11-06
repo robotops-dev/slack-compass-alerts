@@ -1,0 +1,22 @@
+# Deno
+.deno/
+*.log
+
+# Slack CLI
+.slack/
+.env
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build artifacts
+dist/
+build/

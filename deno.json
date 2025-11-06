@@ -1,0 +1,11 @@
+{
+    "compilerOptions": {
+        "lib": [
+            "deno.window"
+        ]
+    },
+    "imports": {
+        "deno-slack-sdk/": "https://deno.land/x/deno_slack_sdk@2.9.0/",
+        "deno-slack-api/": "https://deno.land/x/deno_slack_api@2.5.0/"
+    }
+}
