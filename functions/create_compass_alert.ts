@@ -1,4 +1,5 @@
 import { DefineFunction, Schema, SlackFunction } from "deno-slack-sdk/mod.ts";
+import { encodeBase64 } from "@std/encoding/base64";
 
 /**
  * Function definition for the custom workflow step
@@ -6,61 +7,48 @@ import { DefineFunction, Schema, SlackFunction } from "deno-slack-sdk/mod.ts";
 export const CreateCompassAlert = DefineFunction({
   callback_id: "create_compass_alert",
   title: "Create Compass Alert",
-  description:
-    "Makes an API call to a remote service and creates a Compass alert",
+  description: "Creates an alert in Atlassian Compass",
   source_file: "functions/create_compass_alert.ts",
   input_parameters: {
     properties: {
-      apiUrl: {
-        type: Schema.types.string,
-        description: "The URL of the remote API endpoint",
-      },
-      method: {
-        type: Schema.types.string,
-        description: "HTTP method (GET, POST, PUT, DELETE, etc.)",
-        default: "GET",
-      },
-      headers: {
-        type: Schema.types.object,
-        description: "Optional HTTP headers to include in the request",
-        properties: {},
-        additionalProperties: true,
-      },
-      body: {
-        type: Schema.types.string,
-        description: "Optional request body (JSON string)",
-      },
-      apiKey: {
-        type: Schema.types.string,
-        description: "Optional API key for authentication",
-      },
       alertMessage: {
         type: Schema.types.string,
+        description: "The message/summary for the Compass alert",
+      },
+      requestedBy: {
+        type: Schema.types.string,
+        description: "The user who requested the alert",
+      },
+      description: {
+        type: Schema.types.string,
+        description: "Detailed description of the alert",
+      },
+      priority: {
+        type: Schema.types.string,
         description:
-          "Optional Compass alert message. Defaults to a synthesized message.",
+          "Priority of the alert (e.g., CRITICAL, HIGH, MEDIUM, LOW, INFO)",
       },
     },
-    required: ["apiUrl"],
+    required: ["alertMessage", "requestedBy"],
   },
   output_parameters: {
     properties: {
       status: {
         type: Schema.types.number,
-        description: "HTTP status code from the API response",
+        description: "HTTP status code from the Compass API",
       },
       data: {
         type: Schema.types.object,
-        description: "Response data from the API",
-        properties: {},
+        description: "Response data from the Compass API",
         additionalProperties: true,
       },
       success: {
         type: Schema.types.boolean,
-        description: "Whether the API call was successful",
+        description: "Whether the alert creation was successful",
       },
       error: {
         type: Schema.types.string,
-        description: "Error message if the API call failed",
+        description: "Error message if the request failed",
       },
     },
     required: ["status", "success"],
@@ -70,138 +58,129 @@ export const CreateCompassAlert = DefineFunction({
 /**
  * Function implementation
  */
-export default SlackFunction(CreateCompassAlert, async ({ inputs, env }) => {
-  const { apiUrl, method = "GET", headers = {}, body, apiKey } = inputs;
+export default SlackFunction(
+  CreateCompassAlert,
+  async (
+    { inputs, env }: {
+      inputs: {
+        alertMessage: string;
+        requestedBy: string;
+        description?: string;
+        priority?: string;
+      };
+      env: Record<string, string>;
+    },
+  ) => {
+    console.log("CreateCompassAlert started with inputs:", inputs);
+    const { alertMessage, requestedBy, description, priority } = inputs;
+    const compassCloudId = env.COMPASS_CLOUD_ID;
+    const compassEmail = env.COMPASS_EMAIL;
+    const compassApiToken = env.COMPASS_API_TOKEN;
 
-  try {
-    // Prepare request headers
-    const requestHeaders: Record<string, string> = {
-      "Content-Type": "application/json",
-      ...headers,
-    };
-
-    // Add API key if provided
-    if (apiKey) {
-      requestHeaders["Authorization"] = `Bearer ${apiKey}`;
+    if (!compassCloudId || !compassEmail || !compassApiToken) {
+      return {
+        outputs: {
+          status: 0,
+          success: false,
+          error:
+            "Missing required environment variables: COMPASS_CLOUD_ID, COMPASS_EMAIL, or COMPASS_API_TOKEN",
+          data: {},
+        },
+      };
+    } else {
+      console.log(
+        `CreateCompassAlert: creating alert with cloudId: ${compassCloudId} and email: ${compassEmail}`,
+      );
     }
-
-    // Prepare request options
-    const requestOptions: RequestInit = {
-      method: method.toUpperCase(),
-      headers: requestHeaders,
-    };
-
-    // Add body if provided and method supports it
-    if (body && ["POST", "PUT", "PATCH"].includes(method.toUpperCase())) {
-      requestOptions.body = body;
-    }
-
-    // Make the API call
-    const response = await fetch(apiUrl, requestOptions);
-    const status = response.status;
-    const isSuccess = status >= 200 && status < 300;
-
-    let data = {};
-    let error = "";
 
     try {
-      const contentType = response.headers.get("content-type");
-      if (contentType && contentType.includes("application/json")) {
-        data = await response.json();
-      } else {
-        const text = await response.text();
-        data = { text };
-      }
-    } catch (parseError) {
-      error = `Failed to parse response: ${parseError.message}`;
-    }
+      // const compassUrl =
+      //   "https://api.atlassian.com/jsm/ops/integration/v2/alerts";
 
-    if (!isSuccess) {
-      error = error || `API call failed with status ${status}`;
-    }
+      const compassUrl =
+        `https://api.atlassian.com/compass/cloud/${compassCloudId}/ops/v1/alerts`;
 
-    // Attempt to create an Atlassian Compass alert if env vars are present
-    let compassResult:
-      | {
-          success: boolean;
-          status?: number;
-          response?: unknown;
-          error?: string;
-        }
-      | undefined = undefined;
+      const payload: Record<string, unknown> = {
+        message: alertMessage,
+        source: "Slack Workflow",
+        tags: ["slack", "automation"],
+      };
 
-    const compassCloudId = env?.COMPASS_CLOUD_ID;
-    const compassEmail = env?.COMPASS_EMAIL;
-    const compassApiToken = env?.COMPASS_API_TOKEN;
-
-    if (compassCloudId && compassEmail && compassApiToken) {
-      try {
-        const basicAuth = btoa(`${compassEmail}:${compassApiToken}`);
-        const alertMessage: string =
-          inputs?.alertMessage ||
-          `Remote API call to ${apiUrl} returned status ${status}`;
-        const alertDescription =
-          typeof data === "object" ? JSON.stringify(data).slice(0, 4000) : "";
-
-        const compassResponse = await fetch(
-          `https://api.atlassian.com/compass/cloud/${compassCloudId}/ops/v1/alerts`,
-          {
-            method: "POST",
-            headers: {
-              Accept: "application/json",
-              "Content-Type": "application/json",
-              Authorization: `Basic ${basicAuth}`,
-            },
-            body: JSON.stringify({
-              message: alertMessage,
-              source: "Slack Workflow",
-              description: alertDescription,
-              tags: ["slack", "automation"],
-            }),
-          }
-        );
-
-        const compassOk = compassResponse.ok;
-        let compassBody: unknown = {};
-        try {
-          compassBody = await compassResponse.json();
-        } catch (_) {
-          // ignore parse errors
-        }
-
-        compassResult = {
-          success: compassOk,
-          status: compassResponse.status,
-          response: compassBody,
-          error: compassOk ? undefined : `Compass alert creation failed`,
+      if (requestedBy) {
+        const extraProperties: Record<string, string> = {
+          requestedBy: requestedBy,
         };
-      } catch (compassError) {
-        compassResult = {
-          success: false,
-          error: compassError?.message || "Compass alert creation error",
-        };
+        payload.extraProperties = extraProperties;
       }
-    }
 
-    return {
-      outputs: {
-        status,
-        data: {
-          ...(typeof data === "object" ? data : { value: data }),
-          compass: compassResult,
+      if (description) {
+        payload.description = description;
+      }
+
+      if (priority) {
+        payload.priority = priority;
+      }
+
+      console.log("CreateCompassAlert: payload:", JSON.stringify(payload));
+
+      const authString = encodeBase64(`${compassEmail}:${compassApiToken}`);
+
+      console.log("CreateCompassAlert: authString:", authString);
+
+      const response = await fetch(compassUrl, {
+        method: "POST",
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          "Authorization": `Basic ${authString}`,
+          // "Authorization": "GenieKey 5b36cc93-81de-4be4-9514-3a03b0224806",
         },
-        success: isSuccess,
-        error: error || undefined,
-      },
-    };
-  } catch (error) {
-    return {
-      outputs: {
-        status: 0,
-        data: {},
-        success: false,
-        error: error.message || "Unknown error occurred",
-      },
-    };
-  }
-});
+        body: JSON.stringify(payload),
+      });
+
+      const status = response.status;
+      const isSuccess = status >= 200 && status < 300;
+
+      let data = {};
+      let error = "";
+
+      try {
+        data = await response.json();
+      } catch (parseError) {
+        // If JSON parsing fails, try text
+        try {
+          const text = await response.text();
+          data = { text };
+        } catch (_) {
+          // Ignore
+        }
+        if (!isSuccess) {
+          error = `Failed to parse response: ${parseError.message}`;
+        }
+      }
+
+      if (!isSuccess) {
+        error = error || `Compass API call failed with status ${status}`;
+      }
+
+      return {
+        outputs: {
+          status,
+          success: isSuccess,
+          data,
+          error: error || undefined,
+        },
+      };
+    } catch (error) {
+      console.error("CreateCompassAlert failed:", error);
+      return {
+        outputs: {
+          status: 0,
+          success: false,
+          data: {},
+          error: error.message || "Unknown error occurred",
+        },
+      };
+    }
+  },
+);
