@@ -59,6 +59,12 @@ const inputForm = NewFieldIssueWorkflow.addStep(
           default: "P3",
           description: "Priority of the issue (P1 is highest, P5 is lowest)",
         },
+        {
+          name: "responderTeamId",
+          title: "Responder Team ID",
+          type: Schema.types.string,
+          description: "The Atlassian ID of the team to assign",
+        },
       ],
       required: ["message", "requestedBy", "description"],
     },
@@ -75,6 +81,7 @@ const compassAlertStep = NewFieldIssueWorkflow.addStep(
     requestedBy: inputForm.outputs.fields.requestedBy,
     description: inputForm.outputs.fields.description,
     priority: inputForm.outputs.fields.priority,
+    responderTeamId: inputForm.outputs.fields.responderTeamId,
   },
 );
 

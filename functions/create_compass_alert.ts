@@ -28,6 +28,10 @@ export const CreateCompassAlert = DefineFunction({
         description:
           "Priority of the alert (e.g., CRITICAL, HIGH, MEDIUM, LOW, INFO)",
       },
+      responderTeamId: {
+        type: Schema.types.string,
+        description: "The ID of the team to assign as a responder",
+      },
     },
     required: ["alertMessage", "requestedBy"],
   },
@@ -67,12 +71,19 @@ export default SlackFunction(
         requestedBy: string;
         description?: string;
         priority?: string;
+        responderTeamId?: string;
       };
       env: Record<string, string>;
     },
   ) => {
     console.log("CreateCompassAlert started with inputs:", inputs);
-    const { alertMessage, requestedBy, description, priority } = inputs;
+    const {
+      alertMessage,
+      requestedBy,
+      description,
+      priority,
+      responderTeamId,
+    } = inputs;
     const compassCloudId = env.COMPASS_CLOUD_ID;
     const compassEmail = env.COMPASS_EMAIL;
     const compassApiToken = env.COMPASS_API_TOKEN;
@@ -121,6 +132,15 @@ export default SlackFunction(
         payload.priority = priority;
       }
 
+      if (responderTeamId) {
+        payload.responders = [
+          {
+            type: "team",
+            id: responderTeamId,
+          },
+        ];
+      }
+
       console.log("CreateCompassAlert: payload:", JSON.stringify(payload));
 
       const authString = encodeBase64(`${compassEmail}:${compassApiToken}`);
@@ -155,7 +175,10 @@ export default SlackFunction(
           // Ignore
         }
         if (!isSuccess) {
-          error = `Failed to parse response: ${parseError.message}`;
+          const message = parseError instanceof Error
+            ? parseError.message
+            : String(parseError);
+          error = `Failed to parse response: ${message}`;
         }
       }
 
@@ -173,12 +196,15 @@ export default SlackFunction(
       };
     } catch (error) {
       console.error("CreateCompassAlert failed:", error);
+      const errorMessage = error instanceof Error
+        ? error.message
+        : String(error);
       return {
         outputs: {
           status: 0,
           success: false,
           data: {},
-          error: error.message || "Unknown error occurred",
+          error: errorMessage || "Unknown error occurred",
         },
       };
     }
