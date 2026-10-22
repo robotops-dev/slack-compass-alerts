@@ -128,9 +128,22 @@ export default SlackFunction(
         payload.description = description;
       }
 
-      if (priority) {
-        payload.priority = priority;
+      const severity = (priority ?? "").trim();
+
+      // Only "Site Down" creates a Compass alert
+      if (severity.toLowerCase() !== "site down") {
+        console.log(`CreateCompassAlert: ${alertMessage}: "${severity}" does not create an alert`);
+        return {
+          outputs: {
+            success: true,
+            status: 0,
+            error: `Skipped: "${severity}" doesn't create an alert`,
+          },
+        };
       }
+
+      // "Site Down" maps to Compass priority P1
+      payload.priority = "P1";
 
       if (responderTeamId) {
         payload.responders = [
@@ -145,15 +158,12 @@ export default SlackFunction(
 
       const authString = encodeBase64(`${compassEmail}:${compassApiToken}`);
 
-      console.log("CreateCompassAlert: authString:", authString);
-
       const response = await fetch(compassUrl, {
         method: "POST",
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
           "Authorization": `Basic ${authString}`,
-          // "Authorization": "GenieKey 5b36cc93-81de-4be4-9514-3a03b0224806",
         },
         body: JSON.stringify(payload),
       });
