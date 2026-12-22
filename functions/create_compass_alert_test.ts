@@ -1,5 +1,10 @@
 import { SlackFunctionTester } from "deno-slack-sdk/mod.ts";
-import { assertEquals, assertMatch, assertStrictEquals } from "@std/assert";
+import {
+  assertEquals,
+  assertMatch,
+  assertStrictEquals,
+  assertStringIncludes,
+} from "@std/assert";
 import { stub } from "@std/testing/mock";
 import CreateCompassAlertFunction from "./create_compass_alert.ts";
 
@@ -126,5 +131,46 @@ Deno.test(
     assertEquals(error, undefined);
     assertEquals(outputs?.success, true);
     assertEquals(fetchStub.calls.length, 1);
+  },
+);
+
+Deno.test(
+  "CreateCompassAlert reports the status of a non-JSON failure response",
+  async () => {
+    using _fetchStub = stub(
+      globalThis,
+      "fetch",
+      () => Promise.resolve(new Response("Unauthorized", { status: 401 })),
+    );
+    using errorStub = stub(console, "error");
+
+    const result = await CreateCompassAlertFunction(
+      createContext({
+        inputs: {
+          alertMessage: "Plain text failure",
+          requestedBy: "U123456",
+          priority: "Site Down",
+        },
+        env: {
+          COMPASS_CLOUD_ID: "abc123",
+          COMPASS_EMAIL: "user@example.com",
+          COMPASS_API_TOKEN: "apitoken",
+        },
+      }),
+    );
+
+    assertEquals(result.outputs?.success, false);
+    assertEquals(result.outputs?.status, 401);
+    assertEquals(result.outputs?.data, { text: "Unauthorized" });
+    assertEquals(
+      result.outputs?.error,
+      "Compass API call failed with status 401",
+    );
+
+    const logged = errorStub.calls.map((call) => call.args.join(" ")).join(
+      "\n",
+    );
+    assertStringIncludes(logged, "status 401");
+    assertStringIncludes(logged, "Unauthorized");
   },
 );
