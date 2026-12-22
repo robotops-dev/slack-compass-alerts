@@ -145,6 +145,60 @@ Run all tests with `deno test`:
 $ deno test
 ```
 
+## Refreshing the Compass API Token
+
+The step authenticates to Compass with an Atlassian API token, and Atlassian
+tokens expire after at most one year. Once the token expires, "Site Down"
+requests stop creating Compass alerts, even though Slack still shows the
+workflow step as completed.
+
+To refresh the token:
+
+1. Sign in to Atlassian as the account the token belongs to (the value of
+   `COMPASS_EMAIL`) and create a new token at
+   <https://id.atlassian.com/manage-profile/security/api-tokens>. Use the plain
+   **Create API token** button and the longest expiry offered (one year).
+2. In this repo, set the new token on the deployed app. When the Slack CLI asks
+   which app, pick the deployed one, not the one marked `(local)`:
+
+   ```zsh
+   slack env add COMPASS_API_TOKEN <new-token>
+   ```
+
+3. Only if the token was created under a different Atlassian account, update the
+   email to match:
+
+   ```zsh
+   slack env add COMPASS_EMAIL <atlassian-account-email>
+   ```
+
+4. Record the new expiry date, which is what the expiry reminder reads:
+
+   ```zsh
+   slack env add COMPASS_API_TOKEN_EXPIRES <YYYY-MM-DD>
+   ```
+
+5. If you run the app locally with `slack run`, update the same values in
+   `.env`.
+
+No redeploy is needed. To check it worked, submit a "Site Down" request through
+the Field Support Request Form and confirm the alert shows up in Compass.
+
+### Expiry Reminder
+
+A scheduled trigger (`triggers/token_expiry_reminder.ts`) runs the
+`token_expiry_reminder` function every Monday. Once the date in
+`COMPASS_API_TOKEN_EXPIRES` is within six weeks, it posts these instructions to
+`#eng-dev-ops` each week, and keeps posting after the date has passed until the
+variable is updated. If the variable is missing or is not a `YYYY-MM-DD` date,
+it posts a weekly notice asking for it to be set.
+
+The trigger is created once per app:
+
+```zsh
+slack trigger create --trigger-def triggers/token_expiry_reminder.ts
+```
+
 ## Deploying Your App
 
 Once development is complete, deploy the app to Slack infrastructure using

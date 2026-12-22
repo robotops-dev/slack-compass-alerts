@@ -50,6 +50,7 @@ Deno.test(
     const inputs = {
       alertMessage: "Custom compass message",
       requestedBy: "U123456",
+      priority: "Site Down",
     };
 
     const env = {
@@ -108,6 +109,7 @@ Deno.test(
     const inputs = {
       alertMessage: "Alert with responder",
       requestedBy: "U123456",
+      priority: "Site Down",
       responderTeamId: responderTeamId,
     };
 

@@ -132,7 +132,9 @@ export default SlackFunction(
 
       // Only "Site Down" creates a Compass alert
       if (severity.toLowerCase() !== "site down") {
-        console.log(`CreateCompassAlert: ${alertMessage}: "${severity}" does not create an alert`);
+        console.log(
+          `CreateCompassAlert: ${alertMessage}: "${severity}" does not create an alert`,
+        );
         return {
           outputs: {
             success: true,
@@ -194,6 +196,15 @@ export default SlackFunction(
 
       if (!isSuccess) {
         error = error || `Compass API call failed with status ${status}`;
+        console.error(
+          `CreateCompassAlert: ${error}; response: ${JSON.stringify(data)}`,
+        );
+      } else {
+        console.log(
+          `CreateCompassAlert: alert created, status ${status}; response: ${
+            JSON.stringify(data)
+          }`,
+        );
       }
 
       return {
