@@ -132,7 +132,9 @@ export default SlackFunction(
 
       // Only "Site Down" creates a Compass alert
       if (severity.toLowerCase() !== "site down") {
-        console.log(`CreateCompassAlert: ${alertMessage}: "${severity}" does not create an alert`);
+        console.log(
+          `CreateCompassAlert: ${alertMessage}: "${severity}" does not create an alert`,
+        );
         return {
           outputs: {
             success: true,
@@ -171,29 +173,34 @@ export default SlackFunction(
       const status = response.status;
       const isSuccess = status >= 200 && status < 300;
 
-      let data = {};
-      let error = "";
-
-      try {
-        data = await response.json();
-      } catch (parseError) {
-        // If JSON parsing fails, try text
+      // Read the body once as text: a body can only be consumed once, so
+      // falling back from json() to text() would lose a non-JSON response.
+      let data: Record<string, unknown> = {};
+      const text = await response.text().catch(() => "");
+      if (text) {
         try {
-          const text = await response.text();
-          data = { text };
+          const parsed = JSON.parse(text);
+          data = parsed !== null && typeof parsed === "object" &&
+              !Array.isArray(parsed)
+            ? parsed
+            : { value: parsed };
         } catch (_) {
-          // Ignore
-        }
-        if (!isSuccess) {
-          const message = parseError instanceof Error
-            ? parseError.message
-            : String(parseError);
-          error = `Failed to parse response: ${message}`;
+          data = { text };
         }
       }
 
+      let error = "";
       if (!isSuccess) {
-        error = error || `Compass API call failed with status ${status}`;
+        error = `Compass API call failed with status ${status}`;
+        console.error(
+          `CreateCompassAlert: ${error}; response: ${JSON.stringify(data)}`,
+        );
+      } else {
+        console.log(
+          `CreateCompassAlert: alert created, status ${status}; response: ${
+            JSON.stringify(data)
+          }`,
+        );
       }
 
       return {
